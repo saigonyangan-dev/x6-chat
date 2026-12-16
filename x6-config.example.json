@@ -1,0 +1,7 @@
+{
+  "X6_CN_ORIGIN": "https://api.example.com",
+  "X6_CN_HARNESS": "https://harness.example.com",
+  "X6_GLOBAL_ORIGIN": "https://api.example.org",
+  "X6_GLOBAL_HARNESS": "https://harness.example.org",
+  "X6_RULES_URLS": "https://example.com/rules.json"
+}

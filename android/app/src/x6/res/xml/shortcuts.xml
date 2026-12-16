@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- X6 Chat override of src/main/res/xml/shortcuts.xml (added to the debug,
+     release and profile res dirs when X6_BUILD is not false): targetPackage is
+     X6 Chat's applicationId. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="safe_launch"
+        android:icon="@drawable/ic_safe_launch"
+        android:shortcutShortLabel="@string/safe_launch_title">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="ai.x6.chat"
+            android:targetClass="com.psyche.kelivo.SafeLaunchActivity" />
+    </shortcut>
+</shortcuts>
