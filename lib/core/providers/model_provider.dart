@@ -557,11 +557,9 @@ class ProviderManager {
     }
     cfg = await ProviderOAuthService.instance.resolve(cfg);
     if (cfg.oauthProvider == OAuthProvider.chatgpt) useStream = true;
-    if (cfg.oauthProvider == OAuthProvider.kimi &&
-        (cfg.modelOverrides[modelId] as Map?)?['oauthProtocol'] ==
-            'anthropic') {
-      cfg = cfg.copyWith(providerType: ProviderKind.claude);
-    }
+    // Same per-model route as connectionTestUrl and real chats (Kimi OAuth
+    // Anthropic models, X6 rules protocol).
+    cfg = cfg.forModelProtocol(modelId);
     final kind = ProviderConfig.classify(
       cfg.id,
       explicitType: cfg.providerType,

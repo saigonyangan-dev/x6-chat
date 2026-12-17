@@ -24,6 +24,8 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
+import 'x6_lines.dart' show X6ConfigException;
+import 'x6_secret.dart';
 
 /// The rules signing key (ed25519 public key; only files it verifies are used).
 const x6RulesPublicKeyBase64 = 'RqPFcIp0hguyQb0nEaE3riamRTvJLxsK3KpLCS4K10o=';
@@ -34,11 +36,39 @@ const x6RulesSchema = 1;
 /// Where the signed rules are fetched: comma-separated URLs passed at build
 /// time (X6_RULES_URLS). The signature, not the host, decides whether a file
 /// is used. Empty in a build without them: the bundled or cached copy applies.
-const _rulesUrls = String.fromEnvironment('X6_RULES_URLS');
-final List<String> x6RulesEndpoints = [
-  for (final u in _rulesUrls.split(','))
-    if (u.trim().isNotEmpty) u.trim(),
+/// Only `https` URLs are used; anything else in the list is dropped.
+const _sealedRulesUrls = String.fromEnvironment('X6_RULES_URLS');
+final List<String> x6RulesEndpoints = x6RulesEndpointsOf(
+  x6Reveal(_sealedRulesUrls),
+);
+
+/// The usable (`https`) URLs of a comma-separated rules URL list.
+List<String> x6RulesEndpointsOf(String urls) => [
+  for (final u in urls.split(','))
+    if (_isHttpsUrl(u.trim())) u.trim(),
 ];
+
+bool _isHttpsUrl(String u) {
+  final uri = Uri.tryParse(u);
+  return uri != null &&
+      uri.scheme.toLowerCase() == 'https' &&
+      uri.host.isNotEmpty;
+}
+
+/// Why the build's rules URLs cannot be used: given but empty after
+/// decryption, or none of them https. Null when they can be used or the build
+/// gives none (bundled / cached rules only). Never contains the URLs.
+String? x6RulesConfigErrorOf(String sealed, List<String> endpoints) {
+  if (sealed.trim().isEmpty || endpoints.isNotEmpty) return null;
+  return x6Reveal(sealed).trim().isEmpty
+      ? 'X6 规则地址不可用：构建配置解密失败，请安装官方版本。'
+      : 'X6 规则地址必须是 https 地址，已拒绝使用。';
+}
+
+final String? x6RulesConfigError = x6RulesConfigErrorOf(
+  _sealedRulesUrls,
+  x6RulesEndpoints,
+);
 
 const _bundledAsset = 'assets/x6/relay-rules.json';
 
@@ -333,9 +363,13 @@ class X6RulesStore {
   }
 
   /// Asks each endpoint for a newer verified document. Returns the new one
-  /// when it was taken (and cached), null when the one in use stays.
+  /// when it was taken (and cached), null when the one in use stays. Throws
+  /// [X6ConfigException] when the build's rules URLs are unusable
+  /// ([x6RulesConfigError]); the offline copy stays in use.
   Future<X6RulesDoc?> refresh() async {
     await loadOffline();
+    final configError = x6RulesConfigError;
+    if (configError != null) throw X6ConfigException(configError);
     for (final url in x6RulesEndpoints) {
       final body = await _get(Uri.parse(url));
       if (body == null) continue;

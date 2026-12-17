@@ -7,6 +7,7 @@ import '../../../desktop/desktop_window_controller.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../l10n/app_localizations_en.dart';
 import '../../../l10n/app_localizations_zh.dart';
+import '../../../x6/x6_flags.dart';
 
 enum SettingsSearchDestination {
   display,
@@ -565,17 +566,20 @@ class SettingsSearchIndex {
       page: true,
       keywords: 'about version update 关于 關於 版本 更新',
     );
-    add(
-      'appUpdateCheck',
-      SettingsSearchDestination.about,
-      (l) => l.appUpdateCheck,
-    );
-    add(
-      'appUpdateAuto',
-      SettingsSearchDestination.about,
-      (l) => l.appUpdateAuto,
-    );
-    if (!desktop) {
+    // X6 Chat hides Kelivo's update section (it would offer Kelivo).
+    if (!x6DisableUpstreamUpdates) {
+      add(
+        'appUpdateCheck',
+        SettingsSearchDestination.about,
+        (l) => l.appUpdateCheck,
+      );
+      add(
+        'appUpdateAuto',
+        SettingsSearchDestination.about,
+        (l) => l.appUpdateAuto,
+      );
+    }
+    if (!desktop && !x6HideSponsor) {
       add(
         'sponsor',
         SettingsSearchDestination.sponsor,

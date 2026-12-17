@@ -44,7 +44,22 @@ void main() {
         expect(spec.input, contains(Modality.image), reason: m.id);
       }
       if (m.id.startsWith('openai/')) {
-        expect(plan.protocol, X6Protocol.responses, reason: m.id);
+        // The rules decide (2026-12-15.2 probes gpt-6.3-astra as chat
+        // first); without a rule protocol GPT goes on Responses.
+        final upstream = x6ResolveModel(
+          doc,
+          m.id,
+        ).upstream.map(x6ProtocolOfRuleName).whereType<X6Protocol>();
+        expect(
+          plan.protocol,
+          upstream.isEmpty ? X6Protocol.responses : upstream.first,
+          reason: m.id,
+        );
+      }
+      if (m.id.startsWith('google/')) {
+        // Gemini follows the rules (responses first today), never native
+        // unless a rule lists gemini first.
+        expect(plan.protocol, isNot(X6Protocol.gemini), reason: m.id);
       }
     }
     // ignore: avoid_print

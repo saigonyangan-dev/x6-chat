@@ -8,6 +8,8 @@ import 'business_data.dart';
 import 'business_repository.dart';
 import 'chat_database_repository.dart' show ChatStorageMetaKeys;
 import 'media_repository.dart';
+// X6 Chat
+import '../../x6/x6_backup.dart';
 
 /// Device state stays in SQLite at runtime, but must not travel in a backup.
 final class BackupPortability {
@@ -58,6 +60,15 @@ final class BackupPortability {
     entities[BusinessEntityKind.assistant] = [
       for (final row in source.entities[BusinessEntityKind.assistant]!)
         _withoutLinkedDefault(row, linkedIds),
+    ];
+    // X6 Chat: the X6 device key stays on the device, in the settings JSON
+    // and in the SQLite snapshot (provider_rows) alike.
+    entities[BusinessEntityKind.provider] = [
+      for (final row in source.entities[BusinessEntityKind.provider]!)
+        switch (x6StripProviderPayload(row.id, row.payload)) {
+          final String payload => row.copyWith(payload: payload),
+          null => row,
+        },
     ];
     return BusinessSnapshot(
       entities: entities,

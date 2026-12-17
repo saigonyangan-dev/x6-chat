@@ -42,6 +42,10 @@ const bool x6DisableUpstreamUpdates = x6Build;
 /// App name / about page branding.
 const bool x6Branding = x6Build;
 
+/// Hide upstream Kelivo's sponsor / donation entries (settings row, settings
+/// search, desktop about pane, provider sponsor cards).
+const bool x6HideSponsor = x6Build;
+
 /// Settings page shows the X6 account entry.
 const bool x6AccountSettings = x6Build;
 

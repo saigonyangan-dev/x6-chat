@@ -19,6 +19,7 @@ import '../../shared/widgets/qq_group_join_sheet.dart';
 import '../../shared/widgets/snackbar.dart';
 import '../../theme/app_font_weights.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
+import '../../x6/x6_flags.dart';
 
 class DesktopAboutPane extends StatefulWidget {
   const DesktopAboutPane({super.key});
@@ -185,8 +186,11 @@ class _DesktopAboutPaneState extends State<DesktopAboutPane> {
 
               const SizedBox(height: 16),
 
-              const UpdateSettingsSection(),
-              const SizedBox(height: 16),
+              // X6 Chat: Kelivo's update channel would offer Kelivo itself.
+              if (!x6DisableUpstreamUpdates) ...[
+                const UpdateSettingsSection(),
+                const SizedBox(height: 16),
+              ],
               // Info and links
               _DeskCard(
                 title: l10n.appUpdateOther,
@@ -235,13 +239,15 @@ class _DesktopAboutPaneState extends State<DesktopAboutPane> {
                     label: l10n.aboutPageJoinDiscord,
                     onTap: () => _openUrl('https://discord.gg/Tb8DyvvV5T'),
                   ),
-                  const _DeskRowDivider(),
-                  // Donation item (desktop): mirrors mobile "Sponsor"
-                  _DeskNavRow(
-                    icon: lucide.Lucide.Heart,
-                    label: l10n.settingsPageSponsor,
-                    onTap: () => _showSponsorDesktopDialog(context),
-                  ),
+                  if (!x6HideSponsor) ...[
+                    const _DeskRowDivider(),
+                    // Donation item (desktop): mirrors mobile "Sponsor"
+                    _DeskNavRow(
+                      icon: lucide.Lucide.Heart,
+                      label: l10n.settingsPageSponsor,
+                      onTap: () => _showSponsorDesktopDialog(context),
+                    ),
+                  ],
                 ],
               ),
             ],

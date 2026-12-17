@@ -8,6 +8,7 @@ import '../core/providers/settings_provider.dart';
 import '../shared/widgets/snackbar.dart';
 import 'x6_auth.dart';
 import 'x6_flags.dart';
+import 'x6_lines.dart';
 import 'x6_login_page.dart';
 import 'x6_service.dart';
 import 'x6_strings.dart';
@@ -92,11 +93,13 @@ class _X6AccountPageState extends State<X6AccountPage> {
             : X6Strings.rulesUpdated(revision),
         type: NotificationType.success,
       );
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       showAppSnackBar(
         context,
-        message: X6Strings.rulesCheckFailed,
+        message: e is X6ConfigException
+            ? e.message
+            : X6Strings.rulesCheckFailed,
         type: NotificationType.error,
       );
     } finally {

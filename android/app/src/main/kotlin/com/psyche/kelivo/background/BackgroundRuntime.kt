@@ -24,6 +24,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.psyche.kelivo.MainActivity
 import com.psyche.kelivo.KelivoApplication
+import com.psyche.kelivo.BuildConfig
 import com.psyche.kelivo.R
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -43,7 +44,7 @@ data class BackgroundTask(
         fun fromMap(map: Map<*, *>): BackgroundTask = BackgroundTask(
             map["id"] as? String ?: "",
             map["conversationId"] as? String ?: "",
-            map["title"] as? String ?: "Kelivo",
+            map["title"] as? String ?: BuildConfig.APP_DISPLAY_NAME,
             map["detail"] as? String ?: "",
             (map["startedAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
             (map["tokens"] as? Number)?.toInt() ?: 0,
@@ -266,7 +267,7 @@ class BackgroundRuntime(private val context: Context) {
     fun buildNotification(): Notification {
         ensureChannel()
         val task = tasks.firstOrNull()
-        val title = if (tasks.size > 1) "${tasks.size} ${label("tasks", "Tasks")}" else task?.title ?: "Kelivo"
+        val title = if (tasks.size > 1) "${tasks.size} ${label("tasks", "Tasks")}" else task?.title ?: BuildConfig.APP_DISPLAY_NAME
         val content = task?.detail ?: label("working", "Working")
         val open = PendingIntent.getActivity(context, 7, openIntent(task?.conversationId ?: ""),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

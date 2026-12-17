@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:Kelivo/core/models/model_spec.dart';
+import 'package:Kelivo/x6/x6_protocol.dart';
 import 'package:Kelivo/x6/x6_rules.dart';
 import 'package:Kelivo/x6/x6_rules_apply.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,13 +37,28 @@ void main() {
   });
 
   group('vendor protocol guess', () {
-    test('claude → messages, gpt/o-series → responses, rest → chat', () {
+    test('claude → messages, gpt/o-series/gemini → responses, rest → chat', () {
       expect(x6ProtocolForModelId('claude-sonnet-5-5'), X6Protocol.messages);
       expect(x6ProtocolForModelId('anthropic/foo'), X6Protocol.messages);
       expect(x6ProtocolForModelId('gpt-6-sol'), X6Protocol.responses);
       expect(x6ProtocolForModelId('o4-mini'), X6Protocol.responses);
       expect(x6ProtocolForModelId('glm-5.3'), X6Protocol.chat);
-      expect(x6ProtocolForModelId('gemini-4-argon'), X6Protocol.chat);
+      // No rule: Gemini goes on Responses, never Gemini native.
+      expect(x6ProtocolForModelId('gemini-4-argon'), X6Protocol.responses);
+      expect(
+        x6ProtocolForModelId('google/gemini-4-neon-default'),
+        X6Protocol.responses,
+      );
+      expect(x6ProtocolForModelId('google/foo'), X6Protocol.responses);
+      expect(x6ProtocolOfRuleName('gemini'), X6Protocol.gemini);
+      expect(
+        x6GeminiBaseUrl('https://h.example.invalid/v1/'),
+        'https://h.example.invalid/v1beta',
+      );
+      expect(
+        x6GeminiBaseUrl('https://h.example.invalid/v1beta'),
+        'https://h.example.invalid/v1beta',
+      );
     });
   });
 
@@ -72,6 +89,57 @@ void main() {
       final plan = x6PlanModel(_m({'id': 'gemini-4-argon'}), doc);
       expect(plan.protocol, X6Protocol.responses);
       expect(plan.override['maxOutput'], 65536);
+    });
+
+    test('bundled rules are the synced revision', () {
+      expect(doc.revision, '2026-12-15.2');
+    });
+
+    test('Gemini without a rule: responses (not native)', () {
+      final plan = x6PlanModel(_m({'id': 'google/gemini-9-unknown'}), doc);
+      expect(plan.protocol, X6Protocol.responses);
+      expect(plan.override[x6ProtocolOverrideKey], 'responses');
+    });
+
+    test('Gemini native only when the rules put gemini first', () {
+      final body = utf8.encode(
+        jsonEncode({
+          'schema': 1,
+          'revision': '2099-01-01.1',
+          'agents': [],
+          'overrides': [],
+          'rules': [
+            {
+              'match': r'^gemini-9-native$',
+              'layer': 'modelRules',
+              'upstream_protocol': ['gemini', 'responses'],
+              'efforts': ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
+            },
+            {
+              'match': r'^gemini-9-second$',
+              'layer': 'modelRules',
+              'upstream_protocol': ['responses', 'gemini'],
+              'efforts': ['low', 'high', 'xhigh', 'max'],
+            },
+          ],
+        }),
+      );
+      final custom = X6RulesDoc.parse(body, 'test')!;
+      final native = x6PlanModel(_m({'id': 'gemini-9-native'}), custom);
+      expect(native.protocol, X6Protocol.gemini);
+      // H2: Gemini native keeps off/low/medium/high; xhigh/max fold into high.
+      expect(native.override['reasoning'], {
+        'levels': ['low', 'medium', 'high'],
+        'canDisable': true,
+      });
+      final second = x6PlanModel(_m({'id': 'gemini-9-second'}), custom);
+      expect(second.protocol, X6Protocol.responses);
+      expect((second.override['reasoning'] as Map)['levels'], [
+        'low',
+        'high',
+        'xhigh',
+        'max',
+      ]);
     });
 
     test('GLM 5.3: chat, no vision, provider-site maxOutput wins', () {

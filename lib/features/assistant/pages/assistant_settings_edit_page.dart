@@ -1515,7 +1515,9 @@ class _IosButtonState extends State<_IosButton> {
     final isMaterialIcon =
         widget.icon != null &&
         (widget.icon == Icons.image ||
-            widget.icon.runtimeType.toString().contains('MaterialIcons'));
+            // Font family, not the runtime type name: type names are
+            // mangled under --obfuscate.
+            widget.icon!.fontFamily == 'MaterialIcons');
 
     final iconColor = widget.filled
         ? cs.onPrimary

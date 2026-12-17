@@ -17,6 +17,7 @@ import 'x6_strings.dart';
 /// User-facing text for a sign-in failure (never contains a token).
 String x6LoginErrorText(Object error) => switch (error) {
   X6AuthException e => e.message,
+  X6ConfigException e => e.message,
   OAuthCallbackException e when e.cancelled => X6Strings.loginCancelled,
   OAuthCallbackException _ => X6Strings.browserIncomplete,
   TimeoutException _ => X6Strings.loginTimeout,

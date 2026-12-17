@@ -32,6 +32,10 @@ enum X6Protocol {
 
   /// OpenAI Chat Completions (`{base}/chat/completions`).
   chat,
+
+  /// Gemini native (`{origin}/v1beta/models/{id}:streamGenerateContent`,
+  /// Kelivo ProviderKind.google, key in `x-goog-api-key`).
+  gemini,
 }
 
 /// The override key that records a model's protocol (read by
@@ -47,7 +51,10 @@ X6Protocol? x6ProtocolByName(Object? name) {
 
 final _oSeries = RegExp(r'^o\d', caseSensitive: false);
 
-/// The X6 core plugin's `classifyModelProtocol` (vendor guess).
+/// The X6 core plugin's `classifyModelProtocol` (vendor guess): Claude →
+/// messages; GPT, o-series and Gemini (`google/`, `gemini*`) → responses;
+/// everything else → chat. Never returns [X6Protocol.gemini]: only a rule that
+/// lists `gemini` first puts a model on Gemini native.
 X6Protocol x6ProtocolForModelId(String modelId) {
   final trimmed = modelId.trim();
   final slash = trimmed.indexOf('/');
@@ -57,20 +64,30 @@ X6Protocol x6ProtocolForModelId(String modelId) {
   if (vendor == 'anthropic' || name.startsWith('claude')) {
     return X6Protocol.messages;
   }
-  if (name.startsWith('gpt-') || _oSeries.hasMatch(name)) {
+  // Gemini without a rule goes on Responses, not Gemini native: the native
+  // endpoint is only used when the rules list "gemini" first (the X6 rules
+  // place Gemini on responses today; native is not yet stable upstream).
+  if (name.startsWith('gpt-') ||
+      _oSeries.hasMatch(name) ||
+      vendor == 'google' ||
+      name.startsWith('gemini')) {
     return X6Protocol.responses;
   }
   return X6Protocol.chat;
 }
 
 /// A protocol name as the rules write it; null for one Kelivo's X6 provider
-/// does not route (Gemini's native API).
+/// does not route.
 X6Protocol? x6ProtocolOfRuleName(String p) => switch (p.toLowerCase()) {
   'chat' ||
   'openai-chat-completions' ||
   'openai-completions' => X6Protocol.chat,
   'responses' || 'openai-responses' => X6Protocol.responses,
   'anthropic' || 'messages' || 'anthropic-messages' => X6Protocol.messages,
+  'gemini' ||
+  'google' ||
+  'gemini-native' ||
+  'google-generative-ai' => X6Protocol.gemini,
   _ => null,
 };
 
@@ -184,6 +201,21 @@ List<String> x6EffortsFor(X6CatalogModel model, X6ModelFact? fact) {
   return const [];
 }
 
+/// [efforts] as [protocol] can send them. Gemini native only takes
+/// low/medium/high (and off): `xhigh` / `max` fold into `high`.
+List<String> x6EffortsForProtocol(List<String> efforts, X6Protocol protocol) {
+  if (protocol != X6Protocol.gemini) return efforts;
+  final out = <String>[];
+  for (final e in efforts) {
+    var n = _effortAliases[e.trim().toLowerCase()];
+    if (n == null) continue;
+    if (n == 'xhigh' || n == 'max') n = 'high';
+    if (n == 'minimal') n = 'low';
+    if (!out.contains(n)) out.add(n);
+  }
+  return out;
+}
+
 /// `reasoning` override for [efforts]; null when there is no level to pick.
 Map<String, dynamic>? x6ReasoningOverride(List<String> efforts) {
   final names = <String>{};
@@ -232,7 +264,9 @@ X6ModelPlan x6PlanModel(X6CatalogModel model, X6RulesDoc? doc) {
       fact?.tools ??
       (fallback?['tools'] is bool ? fallback!['tools'] as bool : null) ??
       true;
-  final reasoning = x6ReasoningOverride(x6EffortsFor(model, fact));
+  final reasoning = x6ReasoningOverride(
+    x6EffortsForProtocol(x6EffortsFor(model, fact), protocol),
+  );
 
   final override = <String, dynamic>{
     'type': 'chat',

@@ -5,6 +5,7 @@ import '../../models/native_compaction.dart';
 import '../../models/provider_oauth.dart';
 import '../../models/token_usage.dart';
 import '../../providers/settings_provider.dart';
+import '../../../x6/x6_protocol.dart';
 import 'request_token_estimate.dart';
 
 String _basePath(String path) => path
@@ -14,11 +15,22 @@ String _basePath(String path) => path
     )
     .replaceFirst(RegExp(r'/+$'), '');
 
+/// [_basePath] for [config]: the X6 provider routed to Gemini native carries
+/// `{origin}/v1beta`, but Responses (native compaction) lives on `{origin}/v1`.
+String _responsesBasePath(ProviderConfig config, String path) {
+  final base = _basePath(path);
+  if (x6IsProvider(config) && base.endsWith('/v1beta')) {
+    return base.substring(0, base.length - 'beta'.length);
+  }
+  return base;
+}
+
 /// Resolve against the configured service, including custom paths and queries.
 Uri nativeResponsesEndpoint(ProviderConfig config, {bool compact = false}) {
   final base = Uri.parse(config.baseUrl);
   return base.replace(
-    path: '${_basePath(base.path)}/responses${compact ? '/compact' : ''}',
+    path:
+        '${_responsesBasePath(config, base.path)}/responses${compact ? '/compact' : ''}',
   );
 }
 
@@ -50,9 +62,9 @@ bool inheritsNativeCompression(ProviderConfig config) =>
 ProviderConfig nativeResponsesConfig(ProviderConfig config) => config.copyWith(
   providerType: ProviderKind.openai,
   useResponseApi: true,
-  baseUrl: Uri.parse(
-    config.baseUrl,
-  ).replace(path: _basePath(Uri.parse(config.baseUrl).path)).toString(),
+  baseUrl: Uri.parse(config.baseUrl)
+      .replace(path: _responsesBasePath(config, Uri.parse(config.baseUrl).path))
+      .toString(),
 );
 
 bool hasNativeCompaction(List<Map<String, dynamic>> messages) =>

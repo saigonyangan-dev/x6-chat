@@ -32,7 +32,8 @@ bool x6ProviderVisible(String key) =>
 /// recorded, else (a model added by hand or picked from "fetch models", which
 /// has no recorded protocol) the vendor guess on its upstream id
 /// (`apiModelId` override) or its own id — Claude → Messages, GPT/o-series →
-/// Responses, others → Chat Completions. Null for any other provider.
+/// Responses, Gemini → Responses (Gemini native only when a rule lists
+/// `gemini` first), others → Chat Completions. Null for any other provider.
 X6Protocol? x6ModelProtocol(ProviderConfig c, String modelId) {
   if (!x6IsProvider(c)) return null;
   final raw = c.modelOverrides[modelId];
@@ -47,6 +48,18 @@ X6Protocol? x6ModelProtocol(ProviderConfig c, String modelId) {
   return x6ProtocolForModelId(modelId);
 }
 
+/// Gemini native base for the X6 data plane: `{origin}/v1` → `{origin}/v1beta`
+/// (Kelivo's Gemini client appends `/models/{id}:…`).
+String x6GeminiBaseUrl(String baseUrl) {
+  var b = baseUrl.trim();
+  while (b.endsWith('/')) {
+    b = b.substring(0, b.length - 1);
+  }
+  if (b.endsWith('/v1beta')) return b;
+  if (b.endsWith('/v1')) return '${b}beta';
+  return '$b/v1beta';
+}
+
 /// [c] switched to [protocol] (unchanged when it already speaks it).
 ProviderConfig x6ConfigForProtocol(ProviderConfig c, X6Protocol protocol) {
   switch (protocol) {
@@ -58,6 +71,17 @@ ProviderConfig x6ConfigForProtocol(ProviderConfig c, X6Protocol protocol) {
       return c.providerType == ProviderKind.openai && c.useResponseApi == true
           ? c
           : c.copyWith(providerType: ProviderKind.openai, useResponseApi: true);
+    case X6Protocol.gemini:
+      final base = x6GeminiBaseUrl(c.baseUrl);
+      return c.providerType == ProviderKind.google &&
+              c.vertexAI != true &&
+              c.baseUrl == base
+          ? c
+          : c.copyWith(
+              providerType: ProviderKind.google,
+              vertexAI: false,
+              baseUrl: base,
+            );
     case X6Protocol.chat:
       return c.providerType == ProviderKind.openai &&
               c.useResponseApi != true &&

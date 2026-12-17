@@ -2,26 +2,63 @@
 /// (`@x6_ai/dsh-plugin-x6-core` host config: `lines`).
 library;
 
+import 'x6_secret.dart';
+
 // Real origins are not in the source: the release build passes them with
 // --dart-define-from-file (a private file kept outside the repository).
 // Without them the app points at placeholder hosts and cannot sign in.
+// Release values are sealed (see x6_secret.dart) and revealed on first use.
+
+/// A build-time X6 address that cannot be used: missing or unreadable (the
+/// sealed value did not decrypt) or not `https`. The message names which
+/// address and why, never the value itself.
+class X6ConfigException implements Exception {
+  const X6ConfigException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'X6ConfigException: $message';
+}
+
+/// [value] (an already revealed origin or URL) when it is a usable X6
+/// address: non-empty, `https`, with a host. Throws [X6ConfigException]
+/// otherwise. X6 traffic carries the device key, so plain `http` is refused
+/// here (the app's cleartext policy stays as it is for local models / MCP).
+String x6RequireHttps(String value, String what) {
+  final v = value.trim();
+  if (v.isEmpty) {
+    throw X6ConfigException('X6 $what不可用：构建配置缺失或解密失败，请安装官方版本。');
+  }
+  final uri = Uri.tryParse(v);
+  if (uri == null || uri.scheme.toLowerCase() != 'https' || uri.host.isEmpty) {
+    throw X6ConfigException('X6 $what必须是 https 地址，已拒绝使用。');
+  }
+  return v;
+}
 
 class X6Line {
   const X6Line({
     required this.id,
     required this.label,
-    required this.origin,
-    required this.harnessOrigin,
+    required this._origin,
+    required this._harnessOrigin,
   });
 
   final String id;
   final String label;
 
   /// Data plane origin (`{origin}/v1` is the OpenAI/Anthropic compatible API).
-  final String origin;
+  /// Throws [X6ConfigException] when it is empty (decryption failed) or not
+  /// https.
+  String get origin => x6RequireHttps(x6Reveal(_origin), '服务地址');
+  final String _origin;
 
   /// Harness API origin (`{harnessOrigin}/harness/v1` holds OAuth + devices).
-  final String harnessOrigin;
+  /// Throws [X6ConfigException] like [origin].
+  String get harnessOrigin =>
+      x6RequireHttps(x6Reveal(_harnessOrigin), '登录服务地址');
+  final String _harnessOrigin;
 
   /// `{harnessOrigin}/harness/v1`.
   String get harnessBase => '${_trim(harnessOrigin)}/harness/v1';

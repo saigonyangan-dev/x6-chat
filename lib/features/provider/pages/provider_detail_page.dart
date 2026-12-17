@@ -657,7 +657,8 @@ class _ProviderDetailPageState extends State<ProviderDetailPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ProviderSponsorCard(providerKey: widget.keyName, inline: true),
+          if (!x6HideSponsor)
+            ProviderSponsorCard(providerKey: widget.keyName, inline: true),
           _Card([
             _identity(fixed),
             _ValueRow(

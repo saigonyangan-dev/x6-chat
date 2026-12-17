@@ -85,3 +85,16 @@ internationalization.md
 /test/goldens/baselines/tools_*.png
 /.artideck/
 x6-config.json
+
+# X6 private / build artifacts (never commit)
+x6-private*.json
+x6-private.sealed.json
+debug-symbols/
+*.jks
+*.keystore
+key.properties
+logs/
+assets/x6/relay-rules.json
+assets/x6/relay-rules.json.sig
+android/build/
+ios/build/
