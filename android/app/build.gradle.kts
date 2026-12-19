@@ -80,6 +80,9 @@ android {
             for (type in listOf("debug", "release", "profile")) {
                 maybeCreate(type).res.srcDir("src/x6/res")
             }
+            // Drops PhoneControlService (accessibility): Play Protect blocks
+            // sideloaded APKs that declare BIND_ACCESSIBILITY_SERVICE.
+            maybeCreate("release").manifest.srcFile("src/x6/AndroidManifest.xml")
         }
     }
 

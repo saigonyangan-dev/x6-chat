@@ -476,7 +476,9 @@ class SettingsSearchIndex {
       page: true,
       keywords: 'memory remember 记忆 記憶 长期 長期',
     );
-    if (!kIsWeb && platform == TargetPlatform.android) {
+    if (!x6DisablePhoneControl &&
+        !kIsWeb &&
+        platform == TargetPlatform.android) {
       add(
         'phoneControl',
         SettingsSearchDestination.phoneControl,

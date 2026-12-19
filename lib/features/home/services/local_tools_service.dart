@@ -8,6 +8,7 @@ import '../../../core/models/assistant.dart';
 import '../../../core/models/health_data_type.dart';
 import '../../../core/services/browser/browser_tools_service.dart';
 import '../../../core/services/tools/generate_image_tool.dart';
+import '../../../x6/x6_flags.dart';
 import 'calculator_service.dart';
 import '../../../core/services/app_control/command.dart';
 
@@ -78,7 +79,9 @@ class DeviceLocalTools {
   static const MethodChannel _channel = MethodChannel('app.device_tools');
 
   static bool get phoneControlSupported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !x6DisablePhoneControl &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
 
   static Future<PhoneControlStatus?> phoneControlStatus() async {
     if (!phoneControlSupported) return null;

@@ -46,6 +46,12 @@ const bool x6Branding = x6Build;
 /// search, desktop about pane, provider sponsor cards).
 const bool x6HideSponsor = x6Build;
 
+/// Drop upstream's phone control (an Android accessibility service). Google
+/// Play Protect blocks sideloaded APKs that declare BIND_ACCESSIBILITY_SERVICE
+/// in several regions, so the X6 build removes the service from its manifest
+/// (android/app/src/x6/AndroidManifest.xml) and hides the tool and settings.
+const bool x6DisablePhoneControl = x6Build;
+
 /// Settings page shows the X6 account entry.
 const bool x6AccountSettings = x6Build;
 

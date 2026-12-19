@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- X6 Chat release overlay: remove upstream phone control (accessibility
+     service). Google Play Protect blocks sideloaded APKs declaring
+     BIND_ACCESSIBILITY_SERVICE. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service
+            android:name=".PhoneControlService"
+            tools:node="remove" />
+    </application>
+</manifest>

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -222,6 +223,36 @@ final class _IoOAuthCallback implements OAuthCallback {
       );
     }
     _state = states.single;
+    if (mobileCallback case final mobile? when x6Build) {
+      // X6 Chat: the code arrives on the loopback connection, so that alone
+      // finishes the sign-in. The native callback only closes the browser and
+      // brings the app back; some browsers never open the custom scheme, and
+      // closing the tab by hand would otherwise cancel a sign-in that already
+      // has its code (users stuck on "signing in").
+      final native = mobile
+          .authorize(authorizationUrl, timeout, launchAuthorizationUrl)
+          .then<Uri?>((uri) => uri, onError: (Object _) => null);
+      final received = await Future.any<Uri?>([
+        waitForCallback(timeout),
+        // A browser that could not be opened, or a tab closed before the
+        // loopback was reached, ends the attempt here.
+        native.then<Uri?>((uri) async {
+          if (_callback.isCompleted) return _callback.future;
+          // Give a late loopback request a moment before giving up.
+          try {
+            return await _callback.future.timeout(
+              const Duration(milliseconds: 500),
+            );
+          } on TimeoutException {
+            throw const OAuthCallbackException(
+              'authorization cancelled',
+              cancelled: true,
+            );
+          }
+        }),
+      ]);
+      return received!;
+    }
     if (mobileCallback case final mobile?) {
       // The provider returns to its registered loopback URL. That local page
       // redirects to the native callback to dismiss the browser and resume us.
@@ -297,6 +328,23 @@ final class _IoOAuthCallback implements OAuthCallback {
       }
     }
 
+    if (mobileCallback case final mobile? when x6Build) {
+      // X6 Chat: a page instead of a bare 302, so a browser that refuses an
+      // automatic jump to the app still offers a tap-to-return button (a tap
+      // is a user gesture every browser honours).
+      final back = mobile.redirectUri
+          .replace(queryParameters: {'state': _state!})
+          .toString();
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..headers.contentType = ContentType.html
+        ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
+        ..headers.set('Referrer-Policy', 'no-referrer')
+        ..write(_x6ReturnPage(back));
+      _callback.complete(redirectUri.replace(query: request.uri.query));
+      await request.response.close();
+      return;
+    }
     if (mobileCallback case final mobile?) {
       // Keep the authorization code on the loopback connection. The custom
       // URI only signals completion of this particular browser session.
@@ -350,5 +398,17 @@ String _callbackPage() {
   return '''<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>$app</title></head>
 <body><p>Authorization received. You may close this window and return to $app.</p>
+</body></html>''';
+}
+
+String _x6ReturnPage(String back) {
+  final href = const HtmlEscape(HtmlEscapeMode.attribute).convert(back);
+  final js = jsonEncode(back);
+  return '''<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>$x6AppName</title>
+<style>body{font-family:system-ui,sans-serif;text-align:center;padding:48px 24px;color:#222}a{display:inline-block;margin-top:20px;padding:12px 28px;border-radius:10px;background:#1a56db;color:#fff;text-decoration:none;font-size:17px}</style></head>
+<body><p>授权成功，正在返回 $x6AppName…</p><p>Signed in. Returning to $x6AppName…</p>
+<a href="$href">返回 $x6AppName / Back to $x6AppName</a>
+<script>location.replace($js);</script>
 </body></html>''';
 }
