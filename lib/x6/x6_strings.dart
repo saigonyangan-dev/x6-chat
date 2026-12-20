@@ -18,7 +18,12 @@ abstract final class X6Strings {
 
   // Sign-in progress (X6Service.status)
   static const statusOpening = '正在打开 X6 授权页…';
-  static String statusBrowser(String line) => '请在浏览器中完成 X6 授权（$line线路）';
+  static String statusBrowser(String line) =>
+      '请在浏览器中完成 X6 授权（$line线路），授权后如未自动返回，请手动切回 X6 Chat';
+  static const statusBrowserFallback = '已打开浏览器，请在浏览器里完成 X6 授权，然后手动切回 X6 Chat';
+  static const browserChooserTitle = '选择浏览器完成 X6 授权';
+  static const noInAppBrowserTip =
+      '当前默认浏览器不支持应用内授权，登录时会让你选择一个浏览器，推荐 Chrome。授权完成后请手动切回 X6 Chat。';
   static const statusToken = '正在换取令牌…';
   static const statusDeviceKey = '正在获取设备密钥…';
   static const statusSyncing = '正在同步模型…';

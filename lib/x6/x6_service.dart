@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
@@ -74,6 +75,37 @@ class X6Service extends ChangeNotifier {
 
   /// What the running operation is doing (for the UI).
   String? get status => _status;
+
+  static const _oauthChannel = MethodChannel('app.oauth');
+
+  /// Android: whether a Custom Tabs browser exists for in-app sign-in. Some
+  /// phones' default browsers (vivo/iQOO) have none; sign-in then goes
+  /// through a browser the user picks.
+  static Future<bool> hasInAppBrowser() async {
+    if (kIsWeb || !Platform.isAndroid) return true;
+    try {
+      return await _oauthChannel.invokeMethod<bool>('hasInAppBrowser') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Opens the authorization page outside the app. Only reached when the
+  /// in-app browser could not open (or on desktop). Android shows a browser
+  /// chooser so the user can pick one that works.
+  Future<bool> _fallbackLauncher(Uri uri) async {
+    if (!kIsWeb && Platform.isAndroid) {
+      _setBusy(true, X6Strings.statusBrowserFallback);
+      try {
+        final opened = await _oauthChannel.invokeMethod<bool>(
+          'openInBrowserChooser',
+          {'url': uri.toString(), 'title': X6Strings.browserChooserTitle},
+        );
+        if (opened == true) return true;
+      } catch (_) {}
+    }
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
 
   OAuthCallback? _pendingCallback;
   bool _cancelRequested = false;
@@ -208,8 +240,7 @@ class X6Service extends ChangeNotifier {
       final received = await callback.authorize(
         url,
         timeout,
-        launcher ??
-            (uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
+        launcher ?? _fallbackLauncher,
       );
       if (received.queryParameters['state'] != state) {
         throw const X6AuthException(X6Strings.stateMismatch);

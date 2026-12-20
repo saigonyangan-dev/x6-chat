@@ -47,8 +47,33 @@ internal object OAuthHandler {
                     else authenticate(current, call, result)
                 }
                 "cancel" -> cancel(call, result)
+                // X6 Chat: whether an in-app (Custom Tabs) browser exists, and
+                // a browser chooser for phones without one (vivo/iQOO default
+                // browser).
+                "hasInAppBrowser" -> {
+                    val context = host.get()?.applicationContext
+                    result.success(context != null && findBrowserPackage(context) != null)
+                }
+                "openInBrowserChooser" -> openInBrowserChooser(call, result)
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun openInBrowserChooser(call: MethodCall, result: MethodChannel.Result) {
+        val activity = host.get()
+        val uri = call.argument<String>("url")?.let(Uri::parse)
+        if (activity == null || uri == null || uri.scheme != "https") {
+            result.success(false)
+            return
+        }
+        val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        val title = call.argument<String>("title") ?: ""
+        try {
+            activity.startActivity(Intent.createChooser(view, title))
+            result.success(true)
+        } catch (_: ActivityNotFoundException) {
+            result.success(false)
         }
     }
 

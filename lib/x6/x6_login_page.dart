@@ -42,6 +42,7 @@ class X6LoginPage extends StatefulWidget {
 class _X6LoginPageState extends State<X6LoginPage> {
   X6Line _line = x6LineCn;
   String? _error;
+  bool _inAppBrowser = true;
 
   X6Service get _service => widget.service ?? X6Service.instance;
 
@@ -50,6 +51,9 @@ class _X6LoginPageState extends State<X6LoginPage> {
     super.initState();
     final acct = _service.account;
     if (acct != null) _line = x6LineById(acct.lineId);
+    X6Service.hasInAppBrowser().then((ok) {
+      if (mounted && !ok) setState(() => _inAppBrowser = false);
+    });
   }
 
   Future<void> _login() async {
@@ -160,6 +164,19 @@ class _X6LoginPageState extends State<X6LoginPage> {
                           ),
                         ),
                       ),
+                      if (!_inAppBrowser && !busy) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          X6Strings.noInAppBrowserTip,
+                          key: const ValueKey('x6-no-inapp-browser-tip'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: cs.onSurface.withValues(alpha: 0.7),
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
                       if (busy && _service.status != null) ...[
                         const SizedBox(height: 14),
                         Text(

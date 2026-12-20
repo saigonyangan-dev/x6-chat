@@ -229,29 +229,40 @@ final class _IoOAuthCallback implements OAuthCallback {
       // brings the app back; some browsers never open the custom scheme, and
       // closing the tab by hand would otherwise cancel a sign-in that already
       // has its code (users stuck on "signing in").
+      // The native window ends with the custom-scheme URI, a cancellation
+      // (tab closed), or a failure to open at all (no Custom Tabs browser,
+      // as on some vivo/iQOO phones).
       final native = mobile
           .authorize(authorizationUrl, timeout, launchAuthorizationUrl)
-          .then<Uri?>((uri) => uri, onError: (Object _) => null);
-      final received = await Future.any<Uri?>([
+          .then<Object?>((uri) => uri, onError: (Object error) => error);
+      final first = await Future.any<Object?>([
         waitForCallback(timeout),
-        // A browser that could not be opened, or a tab closed before the
-        // loopback was reached, ends the attempt here.
-        native.then<Uri?>((uri) async {
-          if (_callback.isCompleted) return _callback.future;
-          // Give a late loopback request a moment before giving up.
-          try {
-            return await _callback.future.timeout(
-              const Duration(milliseconds: 500),
-            );
-          } on TimeoutException {
-            throw const OAuthCallbackException(
-              'authorization cancelled',
-              cancelled: true,
-            );
-          }
-        }),
+        native,
       ]);
-      return received!;
+      if (_callback.isCompleted) return _callback.future;
+      if (first is OAuthCallbackException && !first.cancelled) {
+        // Could not open the in-app browser window: fall back to the system
+        // default browser and wait on the loopback alone. The user switches
+        // back to the app by hand after approving.
+        if (!await launchAuthorizationUrl(authorizationUrl)) {
+          throw const OAuthCallbackException(
+            'could not open the authorization URL',
+          );
+        }
+        return waitForCallback(timeout);
+      }
+      // Closed before the loopback was reached; give a late request a moment.
+      try {
+        return await _callback.future.timeout(
+          const Duration(milliseconds: 500),
+        );
+      } on TimeoutException {
+        if (first is Object && first is! Uri) throw first;
+        throw const OAuthCallbackException(
+          'authorization cancelled',
+          cancelled: true,
+        );
+      }
     }
     if (mobileCallback case final mobile?) {
       // The provider returns to its registered loopback URL. That local page
