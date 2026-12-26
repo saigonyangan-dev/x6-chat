@@ -28,8 +28,12 @@ typedef X6CallbackOpener =
 
 /// The default [X6CallbackOpener]: the loopback listener on [redirect]'s port,
 /// or on a random free port when that one is taken.
-Future<OAuthCallback> x6OpenLoopbackCallback(Uri redirect, String state) async {
-  final authority = Uri.parse(x6LineCn.harnessBase);
+Future<OAuthCallback> x6OpenLoopbackCallback(
+  Uri redirect,
+  String state, {
+  X6Line line = x6LineCn,
+}) async {
+  final authority = Uri.parse(line.harnessBase);
   try {
     return await openOAuthCallback(
       authority,
@@ -54,14 +58,14 @@ class X6Service extends ChangeNotifier {
   }) : _store = store ?? const X6SecureAccountStore(),
        _client = client ?? X6AuthClient(),
        rules = rules ?? X6RulesStore(),
-       _openCallback = openCallback ?? x6OpenLoopbackCallback;
+       _openCallback = openCallback;
 
   static final X6Service instance = X6Service();
 
   final X6AccountStore _store;
   final X6AuthClient _client;
   final X6RulesStore rules;
-  final X6CallbackOpener _openCallback;
+  final X6CallbackOpener? _openCallback;
 
   X6Account? _account;
   X6Account? get account => _account;
@@ -88,6 +92,22 @@ class X6Service extends ChangeNotifier {
     } catch (_) {
       return true;
     }
+  }
+
+  static Future<void> _startAndroidKeepAlive() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _oauthChannel.invokeMethod<bool>('startKeepAlive');
+    } catch (_) {
+      // Best effort: never block login if foreground service is unavailable.
+    }
+  }
+
+  static Future<void> _stopAndroidKeepAlive() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _oauthChannel.invokeMethod<void>('stopKeepAlive');
+    } catch (_) {}
   }
 
   /// Opens the authorization page outside the app. Only reached when the
@@ -203,15 +223,16 @@ class X6Service extends ChangeNotifier {
       await load();
       final verifier = oauthRandomString(32);
       final state = oauthRandomString(24);
-      callback = await _openCallback(
-        Uri(
-          scheme: 'http',
-          host: '127.0.0.1',
-          port: x6OAuthPreferredPort,
-          path: x6OAuthCallbackPath,
-        ),
-        state,
+      final loopbackUri = Uri(
+        scheme: 'http',
+        host: '127.0.0.1',
+        port: x6OAuthPreferredPort,
+        path: x6OAuthCallbackPath,
       );
+      callback = _openCallback != null
+          ? await _openCallback(loopbackUri, state)
+          : await x6OpenLoopbackCallback(loopbackUri, state, line: selected);
+      await _startAndroidKeepAlive();
       if (_cancelRequested) {
         throw const OAuthCallbackException(
           'authorization cancelled',
@@ -312,6 +333,7 @@ class X6Service extends ChangeNotifier {
       _pendingCallback = null;
       _cancelRequested = false;
       await callback?.close();
+      await _stopAndroidKeepAlive();
       _setBusy(false);
     }
   }
@@ -483,10 +505,14 @@ class X6Service extends ChangeNotifier {
   /// Account balance / plan (needs the harness session). When the server says
   /// the access token is no longer valid, refreshes it once and retries.
   Future<X6Wallet> wallet({String? locale}) async {
+    final deviceId = _account?.deviceId;
+    if (deviceId == null || deviceId.isEmpty) {
+      throw const X6AuthException(X6Strings.notSignedIn);
+    }
     Future<X6Wallet> call(String token) => _client.wallet(
       line,
       token,
-      deviceId: _account!.deviceId,
+      deviceId: deviceId,
       locale: locale,
     );
     final token = await _accessToken(locale: locale);
@@ -508,6 +534,7 @@ class X6Service extends ChangeNotifier {
   Future<void> logout(SettingsProvider settings) async {
     _epoch++;
     _refreshing = null;
+    await cancelLogin();
     final acct = _account;
     if (acct != null) {
       _account = acct.signedOut();
@@ -517,7 +544,12 @@ class X6Service extends ChangeNotifier {
     if (cfg != null) {
       await settings.setProviderConfig(
         x6ProviderKey,
-        cfg.copyWith(apiKey: '', enabled: false),
+        cfg.copyWith(
+          apiKey: '',
+          apiKeys: const [],
+          multiKeyEnabled: false,
+          enabled: false,
+        ),
       );
     }
     if (settings.currentModelProvider == x6ProviderKey) {

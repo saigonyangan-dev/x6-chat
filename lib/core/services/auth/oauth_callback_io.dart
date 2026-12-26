@@ -108,6 +108,7 @@ final class _AndroidOAuthCallback implements OAuthCallback {
       throw OAuthCallbackException(
         error.message ?? 'authorization session failed',
         cancelled: error.code == 'authorization_cancelled',
+        detached: error.code == 'browser_detached',
       );
     }
   }
@@ -223,6 +224,7 @@ final class _IoOAuthCallback implements OAuthCallback {
       );
     }
     _state = states.single;
+    final deadline = DateTime.now().add(timeout);
     if (mobileCallback case final mobile? when x6Build) {
       // X6 Chat: the code arrives on the loopback connection, so that alone
       // finishes the sign-in. The native callback only closes the browser and
@@ -240,6 +242,17 @@ final class _IoOAuthCallback implements OAuthCallback {
         native,
       ]);
       if (_callback.isCompleted) return _callback.future;
+      if (first is OAuthCallbackException && first.detached) {
+        // Domestic OEM browser bounced the Custom Tab to its own singleTask
+        // browser window. Keep the loopback server open until the user finishes
+        // authorizing or explicitly cancels in the app, but do not restart the
+        // original timeout.
+        final remaining = deadline.difference(DateTime.now());
+        if (remaining <= Duration.zero) {
+          throw TimeoutException('authorization timed out');
+        }
+        return waitForCallback(remaining);
+      }
       if (first is OAuthCallbackException && !first.cancelled) {
         // Could not open the in-app browser window: fall back to the system
         // default browser and wait on the loopback alone. The user switches
@@ -351,9 +364,17 @@ final class _IoOAuthCallback implements OAuthCallback {
         ..headers.contentType = ContentType.html
         ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
         ..headers.set('Referrer-Policy', 'no-referrer')
-        ..write(_x6ReturnPage(back));
-      _callback.complete(redirectUri.replace(query: request.uri.query));
+        ..write(
+          _x6ReturnPage(
+            back,
+            failed: request.uri.queryParameters['error']?.isNotEmpty == true,
+          ),
+        );
+      await request.response.flush();
       await request.response.close();
+      if (!_callback.isCompleted) {
+        _callback.complete(redirectUri.replace(query: request.uri.query));
+      }
       return;
     }
     if (mobileCallback case final mobile?) {
@@ -412,14 +433,18 @@ String _callbackPage() {
 </body></html>''';
 }
 
-String _x6ReturnPage(String back) {
+String _x6ReturnPage(String back, {bool failed = false}) {
   final href = const HtmlEscape(HtmlEscapeMode.attribute).convert(back);
   final js = jsonEncode(back);
+  final heading = failed
+      ? '<p>授权未完成</p><p>已取消授权，请返回 $x6AppName。</p>'
+      : '<p>授权成功，正在返回 $x6AppName…</p><p>Signed in. Returning to $x6AppName…</p>';
   return '''<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>$x6AppName</title>
 <style>body{font-family:system-ui,sans-serif;text-align:center;padding:48px 24px;color:#222}a{display:inline-block;margin-top:20px;padding:12px 28px;border-radius:10px;background:#1a56db;color:#fff;text-decoration:none;font-size:17px}</style></head>
-<body><p>授权成功，正在返回 $x6AppName…</p><p>Signed in. Returning to $x6AppName…</p>
+<body>$heading
 <a href="$href">返回 $x6AppName / Back to $x6AppName</a>
-<script>location.replace($js);</script>
+<p style="margin-top:16px;font-size:13px;color:#666">如未自动跳转，请点击上方按钮或手动切回 $x6AppName。</p>
+<script>try{location.replace($js);}catch(_){}</script>
 </body></html>''';
 }

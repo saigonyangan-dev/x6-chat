@@ -379,7 +379,7 @@ class X6RulesStore {
       if (doc == null) continue;
       final cur = current;
       if (cur != null && !x6RevisionNewer(doc.revision, cur.revision)) {
-        return null;
+        continue;
       }
       try {
         await _writeCache('relay-rules.json.sig', sig);
