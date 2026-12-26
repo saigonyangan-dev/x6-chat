@@ -135,4 +135,55 @@ void main() {
     expect(fallbackLaunched, 0);
     expect(result.queryParameters['code'], 'c4');
   });
+  test('loopback error callback shows cancelled copy, not success', () async {
+    final never = Completer<Uri>();
+    final native = _Native()..open = (_) => never.future;
+    final callback = await createMobileLoopbackOAuthCallbackForTesting(native);
+    addTearDown(callback.close);
+    final pending = callback.authorize(
+      Uri.parse('https://auth.example/authorize?state=s5'),
+      const Duration(seconds: 5),
+      (_) async => true,
+    );
+    final r = await _hit(
+      client,
+      callback.redirectUri.replace(query: 'error=access_denied&state=s5'),
+    );
+    expect(r.statusCode, HttpStatus.ok);
+    final body = await r.transform(const SystemEncoding().decoder).join();
+    expect(body, contains('授权未完成'));
+    expect(body, isNot(contains('授权成功')));
+    final result = await pending.timeout(const Duration(seconds: 2));
+    expect(result.queryParameters['error'], 'access_denied');
+  });
+
+  test(
+    'detached wait uses the remaining deadline, not a fresh timeout',
+    () async {
+      final native = _Native()
+        ..open = (_) async {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          throw const OAuthCallbackException(
+            'Authorization continued in an external browser window.',
+            detached: true,
+          );
+        };
+      final callback = await createMobileLoopbackOAuthCallbackForTesting(
+        native,
+      );
+      addTearDown(callback.close);
+      final sw = Stopwatch()..start();
+      await expectLater(
+        callback.authorize(
+          Uri.parse('https://auth.example/authorize?state=s6'),
+          const Duration(milliseconds: 900),
+          (_) async => true,
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+      sw.stop();
+      // A fresh full timeout after the 400ms detach would take ~1.3s.
+      expect(sw.elapsedMilliseconds, lessThan(1250));
+    },
+  );
 }

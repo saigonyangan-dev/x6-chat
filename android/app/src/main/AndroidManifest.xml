@@ -102,6 +102,7 @@
             android:name=".OAuthAuthorizationActivity"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".OAuthCallbackActivity"

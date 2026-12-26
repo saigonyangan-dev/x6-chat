@@ -11,12 +11,17 @@ import androidx.browser.auth.AuthTabIntent
 /** Owns browser results across recreation of the Flutter activity. */
 class OAuthAuthorizationActivity : ComponentActivity() {
     private val requestId: String get() = intent.getStringExtra(SESSION_ID).orEmpty()
-    private var customTabLaunchedAtMs: Long = 0L
+    private var browserLaunchedAtMs: Long = 0L
     private var browserDetached: Boolean = false
 
     private val authLauncher = AuthTabIntent.registerActivityResultLauncher(this) { result ->
         if (result.resultCode == AuthTabIntent.RESULT_CANCELED) {
-            OAuthHandler.cancelAuthorization(requestId)
+            if (isFastBrowserBounce()) {
+                browserDetached = true
+                OAuthHandler.detachBrowser(requestId)
+            } else {
+                OAuthHandler.cancelAuthorization(requestId)
+            }
         } else {
             OAuthHandler.completeAuthTab(
                 requestId,
@@ -34,12 +39,7 @@ class OAuthAuthorizationActivity : ComponentActivity() {
         // singleTask main browser window, returning RESULT_CANCELED within milliseconds
         // while the user is still logging in. Treat an immediate bounce as a detached
         // browser session instead of a user cancellation so the loopback listener stays alive.
-        val elapsedMs = if (customTabLaunchedAtMs > 0L) {
-            SystemClock.elapsedRealtime() - customTabLaunchedAtMs
-        } else {
-            Long.MAX_VALUE
-        }
-        if (elapsedMs < FAST_BOUNCE_WINDOW_MS) {
+        if (isFastBrowserBounce()) {
             browserDetached = true
             OAuthHandler.detachBrowser(requestId)
         } else {
@@ -50,13 +50,28 @@ class OAuthAuthorizationActivity : ComponentActivity() {
         finish()
     }
 
+    private fun isFastBrowserBounce(): Boolean {
+        if (browserLaunchedAtMs <= 0L) return false
+        return SystemClock.elapsedRealtime() - browserLaunchedAtMs < FAST_BOUNCE_WINDOW_MS
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            browserLaunchedAtMs = savedInstanceState.getLong(STATE_LAUNCHED_AT, 0L)
+            browserDetached = savedInstanceState.getBoolean(STATE_DETACHED, false)
+        }
         if (!OAuthHandler.attachAuthorizationActivity(this, requestId)) {
             // Process death invalidates the in-memory PKCE request. A cold app
             // starts a fresh sign-in instead of accepting an orphaned callback.
             finish()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong(STATE_LAUNCHED_AT, browserLaunchedAtMs)
+        outState.putBoolean(STATE_DETACHED, browserDetached)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
@@ -69,16 +84,19 @@ class OAuthAuthorizationActivity : ComponentActivity() {
     }
 
     fun launchAuthTab(tab: AuthTabIntent, uri: Uri, scheme: String) {
+        browserLaunchedAtMs = SystemClock.elapsedRealtime()
         tab.launch(authLauncher, uri, scheme)
     }
 
     fun launchCustomTab(intent: Intent) {
-        customTabLaunchedAtMs = SystemClock.elapsedRealtime()
+        browserLaunchedAtMs = SystemClock.elapsedRealtime()
         customTabLauncher.launch(intent)
     }
 
     companion object {
         const val SESSION_ID = "oauth.sessionId"
         private const val FAST_BOUNCE_WINDOW_MS = 2500L
+        private const val STATE_LAUNCHED_AT = "oauth.browserLaunchedAtMs"
+        private const val STATE_DETACHED = "oauth.browserDetached"
     }
 }

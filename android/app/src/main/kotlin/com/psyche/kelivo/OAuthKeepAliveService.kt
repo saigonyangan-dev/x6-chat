@@ -38,10 +38,6 @@ class OAuthKeepAliveService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-            if (intent?.action == ACTION_STOP) {
-                stopKeepAlive()
-                return START_NOT_STICKY
-            }
             acquireWakeLock()
         } catch (_: RuntimeException) {
             stopKeepAlive()
@@ -145,7 +141,6 @@ class OAuthKeepAliveService : Service() {
         private const val CHANNEL_ID = "x6_oauth_keepalive"
         private const val NOTIFICATION_ID = 4109
         private const val ACTION_START = "ai.x6.chat.oauth.START_KEEP_ALIVE"
-        private const val ACTION_STOP = "ai.x6.chat.oauth.STOP_KEEP_ALIVE"
         private const val MAX_WAKELOCK_MS = 10 * 60 * 1000L
 
         fun start(context: Context): Boolean {

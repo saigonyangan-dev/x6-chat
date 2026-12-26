@@ -26,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -511,5 +512,149 @@ class OAuthLifecycleTest {
         override fun unbindService(connection: ServiceConnection) {
             if (!delayedConnections.remove(connection)) super.unbindService(connection)
         }
+    }
+
+    @Test fun idleReturnRequiresMatchingStatePathAndRecentAuthorization() {
+        val result = start("idle-state")
+        OAuthHandler.detachBrowser("idle-state")
+        assertEquals("browser_detached", result.error)
+
+        fun open(uri: String) = Robolectric.buildActivity(
+            OAuthCallbackActivity::class.java,
+            Intent(activity, OAuthCallbackActivity::class.java).setData(Uri.parse(uri)),
+        ).create()
+
+        val wrongState = open("${BuildConfig.OAUTH_CALLBACK_SCHEME}://mcp-oauth-callback/authorize?state=other")
+        assertNull(shadowOf(wrongState.get()).nextStartedActivity)
+        wrongState.destroy()
+
+        val wrongPath = open("${BuildConfig.OAUTH_CALLBACK_SCHEME}://mcp-oauth-callback/test?state=idle-state")
+        assertNull(shadowOf(wrongPath.get()).nextStartedActivity)
+        wrongPath.destroy()
+
+        val ok = open("${BuildConfig.OAUTH_CALLBACK_SCHEME}://mcp-oauth-callback/authorize?state=idle-state")
+        val launched = shadowOf(ok.get()).nextStartedActivity
+        assertNotNull(launched)
+        assertEquals(MainActivity::class.java.name, launched.component?.className)
+        ok.destroy()
+
+        // A second tap within the window still returns to the app.
+        val again = open("${BuildConfig.OAUTH_CALLBACK_SCHEME}://mcp-oauth-callback/authorize?state=idle-state")
+        assertNotNull(shadowOf(again.get()).nextStartedActivity)
+        again.destroy()
+    }
+
+
+    @Suppress("UNCHECKED_CAST")
+    private fun registryField(registry: Any, name: String): Any {
+        var type: Class<*>? = registry.javaClass
+        while (type != null) {
+            try {
+                val field = type.getDeclaredField(name)
+                field.isAccessible = true
+                return field.get(registry)!!
+            } catch (_: NoSuchFieldException) {
+                type = type.superclass
+            }
+        }
+        error("missing field $name")
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun dispatchBrowserResult(window: OAuthAuthorizationActivity, resultCode: Int) {
+        val registry = window.activityResultRegistry
+        val launched = registryField(registry, "launchedKeys") as List<String>
+        assertTrue("browser launcher was not started", launched.isNotEmpty())
+        val key = launched.last()
+        val keyToRc = registryField(registry, "keyToRc") as Map<String, Int>
+        val requestCode = keyToRc[key] ?: error("missing request code for $key")
+        assertTrue(registry.dispatchResult(requestCode, resultCode, null))
+    }
+
+    @Test fun fastAuthTabCancelDetachesInsteadOfCancelling() {
+        enableAuthTab()
+        browserService()
+        val result = start("auth-fast")
+        val window = openWindow("auth-fast")
+        shadowOf(Looper.getMainLooper()).idle()
+        val launched = shadowOf(window.get()).nextStartedActivity
+        assertNotNull(launched)
+        assertTrue(launched.getBooleanExtra(AuthTabIntent.EXTRA_LAUNCH_AUTH_TAB, false))
+        dispatchBrowserResult(window.get(), AuthTabIntent.RESULT_CANCELED)
+        assertEquals("browser_detached", result.error)
+        window.pause().stop().destroy()
+    }
+
+    @Test fun slowAuthTabCancelStillCancelsAuthorization() {
+        enableAuthTab()
+        browserService()
+        val result = start("auth-slow")
+        val window = openWindow("auth-slow")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull(shadowOf(window.get()).nextStartedActivity)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(3000))
+        dispatchBrowserResult(window.get(), AuthTabIntent.RESULT_CANCELED)
+        assertEquals("authorization_cancelled", result.error)
+        window.pause().stop().destroy()
+    }
+
+    @Test fun recreatedAuthorizationWindowKeepsLaunchTimeForFastAuthTabCancel() {
+        enableAuthTab()
+        browserService()
+        val result = start("auth-recreate")
+        val intent = Intent(activity, OAuthAuthorizationActivity::class.java)
+            .putExtra(OAuthAuthorizationActivity.SESSION_ID, "auth-recreate")
+        val first = Robolectric.buildActivity(OAuthAuthorizationActivity::class.java, intent)
+            .create().start().resume()
+        shadowOf(Looper.getMainLooper()).idle()
+        val launched = shadowOf(first.get()).nextStartedActivity
+        assertNotNull(launched)
+        assertTrue(launched.getBooleanExtra(AuthTabIntent.EXTRA_LAUNCH_AUTH_TAB, false))
+        val saved = Bundle()
+        first.saveInstanceState(saved)
+        first.pause().stop().destroy()
+        assertNull(result.error)
+        val restored = Robolectric.buildActivity(OAuthAuthorizationActivity::class.java, intent)
+            .create(saved).start().restoreInstanceState(saved).resume()
+        dispatchBrowserResult(restored.get(), AuthTabIntent.RESULT_CANCELED)
+        assertEquals("browser_detached", result.error)
+        restored.pause().stop().destroy()
+    }
+
+    @Test fun configurationChangeDoesNotCancelPendingAuthorization() {
+        val result = start("config-change")
+        val intent = Intent(activity, OAuthAuthorizationActivity::class.java)
+            .putExtra(OAuthAuthorizationActivity.SESSION_ID, "config-change")
+        val window = Robolectric.buildActivity(OAuthAuthorizationActivity::class.java, intent)
+            .create().start().resume()
+        val saved = Bundle()
+        window.saveInstanceState(saved)
+        // Destroying the old window during recreation must not cancel the request.
+        window.pause().stop().destroy()
+        val restored = Robolectric.buildActivity(OAuthAuthorizationActivity::class.java, intent)
+            .create(saved).start().restoreInstanceState(saved).resume()
+        assertNull(result.error)
+        assertTrue(OAuthHandler.handleCallback(Uri.parse("$redirect?code=ok&state=config-change")))
+        assertEquals(1, result.successes)
+        restored.pause().stop().destroy()
+    }
+
+    @Test fun idleReturnExpiresAfterFifteenMinutesAndRejectsWrongHost() {
+        val result = start("idle-expire")
+        OAuthHandler.detachBrowser("idle-expire")
+        assertEquals("browser_detached", result.error)
+        fun open(uri: String) = Robolectric.buildActivity(
+            OAuthCallbackActivity::class.java,
+            Intent(activity, OAuthCallbackActivity::class.java).setData(Uri.parse(uri)),
+        ).create()
+
+        val wrongHost = open("${BuildConfig.OAUTH_CALLBACK_SCHEME}://other-host/authorize?state=idle-expire")
+        assertNull(shadowOf(wrongHost.get()).nextStartedActivity)
+        wrongHost.destroy()
+
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(16))
+        val expired = open("${BuildConfig.OAUTH_CALLBACK_SCHEME}://mcp-oauth-callback/authorize?state=idle-expire")
+        assertNull(shadowOf(expired.get()).nextStartedActivity)
+        expired.destroy()
     }
 }

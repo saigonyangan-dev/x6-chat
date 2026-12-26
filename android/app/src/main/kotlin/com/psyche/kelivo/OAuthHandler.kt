@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
@@ -100,6 +101,33 @@ internal object OAuthHandler {
 
     internal fun hasPendingAuthorization(): Boolean = pendingResult != null
 
+    private var lastAuthorizedState: String? = null
+    private var lastAuthorizedAtMs: Long = 0L
+    private const val IDLE_RETURN_WINDOW_MS = 15 * 60 * 1000L
+    private const val CALLBACK_PATH = "/authorize"
+
+    /** Remember the state of the authorization URL so the loopback return page
+     *  can bring the app forward after the native session has already ended. */
+    private fun rememberAuthorizedState(state: String) {
+        lastAuthorizedState = state
+        lastAuthorizedAtMs = SystemClock.elapsedRealtime()
+    }
+
+    internal fun matchesIdleReturn(uri: Uri): Boolean {
+        val expected = lastAuthorizedState ?: return false
+        if (expected.isEmpty()) return false
+        if (SystemClock.elapsedRealtime() - lastAuthorizedAtMs > IDLE_RETURN_WINDOW_MS) {
+            lastAuthorizedState = null
+            return false
+        }
+        if (!uri.scheme.equals(CALLBACK_SCHEME, ignoreCase = true)) return false
+        if (!uri.host.equals(CALLBACK_HOST, ignoreCase = true)) return false
+        if (uri.path != CALLBACK_PATH) return false
+        if (uri.fragment != null) return false
+        val states = uri.getQueryParameters("state")
+        return states.size == 1 && states.first() == expected
+    }
+
     fun handleCallback(uri: Uri): Boolean {
         val expected = expectedRedirectUri ?: return false
         val state = expectedState ?: return false
@@ -171,6 +199,7 @@ internal object OAuthHandler {
         pendingResult = result
         expectedRedirectUri = redirectUri
         expectedState = state
+        rememberAuthorizedState(state)
         sessionId = requestId
         this.authorizationUri = authorizationUri
         browserPackage = findBrowserPackage(activity)
