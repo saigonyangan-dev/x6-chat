@@ -108,6 +108,7 @@ final class _AndroidOAuthCallback implements OAuthCallback {
       throw OAuthCallbackException(
         error.message ?? 'authorization session failed',
         cancelled: error.code == 'authorization_cancelled',
+        detached: error.code == 'browser_detached',
       );
     }
   }
@@ -240,6 +241,12 @@ final class _IoOAuthCallback implements OAuthCallback {
         native,
       ]);
       if (_callback.isCompleted) return _callback.future;
+      if (first is OAuthCallbackException && first.detached) {
+        // Domestic OEM browser bounced the Custom Tab to its own singleTask
+        // browser window. Keep the loopback server open until the user finishes
+        // authorizing or explicitly cancels in the app.
+        return waitForCallback(timeout);
+      }
       if (first is OAuthCallbackException && !first.cancelled) {
         // Could not open the in-app browser window: fall back to the system
         // default browser and wait on the loopback alone. The user switches
@@ -352,8 +359,11 @@ final class _IoOAuthCallback implements OAuthCallback {
         ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
         ..headers.set('Referrer-Policy', 'no-referrer')
         ..write(_x6ReturnPage(back));
-      _callback.complete(redirectUri.replace(query: request.uri.query));
+      await request.response.flush();
       await request.response.close();
+      if (!_callback.isCompleted) {
+        _callback.complete(redirectUri.replace(query: request.uri.query));
+      }
       return;
     }
     if (mobileCallback case final mobile?) {
@@ -420,6 +430,7 @@ String _x6ReturnPage(String back) {
 <style>body{font-family:system-ui,sans-serif;text-align:center;padding:48px 24px;color:#222}a{display:inline-block;margin-top:20px;padding:12px 28px;border-radius:10px;background:#1a56db;color:#fff;text-decoration:none;font-size:17px}</style></head>
 <body><p>授权成功，正在返回 $x6AppName…</p><p>Signed in. Returning to $x6AppName…</p>
 <a href="$href">返回 $x6AppName / Back to $x6AppName</a>
-<script>location.replace($js);</script>
+<p style="margin-top:16px;font-size:13px;color:#666">如未自动跳转，请点击上方按钮或手动切回 $x6AppName。</p>
+<script>try{location.replace($js);}catch(_){}</script>
 </body></html>''';
 }

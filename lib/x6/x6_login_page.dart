@@ -2,8 +2,11 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 import '../core/providers/settings_provider.dart';
@@ -15,13 +18,21 @@ import 'x6_service.dart';
 import 'x6_strings.dart';
 
 /// User-facing text for a sign-in failure (never contains a token).
+/// Includes a short secret-free diagnostic tag for network/platform failures so
+/// support can pinpoint which stage failed from a screenshot.
 String x6LoginErrorText(Object error) => switch (error) {
   X6AuthException e => e.message,
   X6ConfigException e => e.message,
   OAuthCallbackException e when e.cancelled => X6Strings.loginCancelled,
   OAuthCallbackException _ => X6Strings.browserIncomplete,
   TimeoutException _ => X6Strings.loginTimeout,
-  _ => X6Strings.loginFailed,
+  HandshakeException _ => '${X6Strings.loginFailed} [TLS]',
+  SocketException _ => '${X6Strings.loginFailed} [NET]',
+  HttpException _ => '${X6Strings.loginFailed} [HTTP]',
+  http.ClientException _ => '${X6Strings.loginFailed} [CLIENT]',
+  PlatformException e =>
+    '${X6Strings.loginFailed} [OS:${e.code.isEmpty ? 'unknown' : e.code}]',
+  _ => '${X6Strings.loginFailed} [ERR]',
 };
 
 class X6LoginPage extends StatefulWidget {

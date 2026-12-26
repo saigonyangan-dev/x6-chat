@@ -105,4 +105,34 @@ void main() {
       ),
     );
   });
+
+  test('OEM browser detached fast-bounce: keeps loopback alive without '
+      'launching a second browser', () async {
+    final native = _Native()
+      ..open = (_) async => throw const OAuthCallbackException(
+        'Authorization continued in an external browser window.',
+        detached: true,
+      );
+    final callback = await createMobileLoopbackOAuthCallbackForTesting(native);
+    addTearDown(callback.close);
+    var fallbackLaunched = 0;
+    final pending = callback.authorize(
+      Uri.parse('https://auth.example/authorize?state=s4'),
+      const Duration(seconds: 5),
+      (_) async {
+        fallbackLaunched++;
+        return true;
+      },
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final r = await _hit(
+      client,
+      callback.redirectUri.replace(query: 'code=c4&state=s4'),
+    );
+    expect(r.statusCode, HttpStatus.ok);
+    await r.drain<void>();
+    final result = await pending.timeout(const Duration(seconds: 2));
+    expect(fallbackLaunched, 0);
+    expect(result.queryParameters['code'], 'c4');
+  });
 }

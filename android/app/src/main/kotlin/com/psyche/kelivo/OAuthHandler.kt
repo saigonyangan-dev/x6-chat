@@ -55,6 +55,14 @@ internal object OAuthHandler {
                     result.success(context != null && findBrowserPackage(context) != null)
                 }
                 "openInBrowserChooser" -> openInBrowserChooser(call, result)
+                "startKeepAlive" -> {
+                    val context = host.get()?.applicationContext
+                    result.success(context != null && OAuthKeepAliveService.start(context))
+                }
+                "stopKeepAlive" -> {
+                    host.get()?.applicationContext?.let(OAuthKeepAliveService::stop)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -68,6 +76,11 @@ internal object OAuthHandler {
             return
         }
         val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        val matches = activity.packageManager.queryIntentActivities(view, 0)
+        if (matches.isEmpty()) {
+            result.success(false)
+            return
+        }
         val title = call.argument<String>("title") ?: ""
         try {
             activity.startActivity(Intent.createChooser(view, title))
@@ -85,6 +98,8 @@ internal object OAuthHandler {
         }
     }
 
+    internal fun hasPendingAuthorization(): Boolean = pendingResult != null
+
     fun handleCallback(uri: Uri): Boolean {
         val expected = expectedRedirectUri ?: return false
         val state = expectedState ?: return false
@@ -96,11 +111,25 @@ internal object OAuthHandler {
         return true
     }
 
+    private val preferredBrowsers = listOf(
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.microsoft.emmx",
+        "org.mozilla.firefox",
+        "com.brave.browser",
+        "com.opera.browser",
+    )
+
     internal fun findBrowserPackage(context: Context): String? {
         val candidates = context.packageManager.queryIntentServices(
             Intent(CustomTabsService.ACTION_CUSTOM_TABS_CONNECTION),
             0,
         ).map { it.serviceInfo.packageName }.distinct()
+        // Prefer well-behaved standard Custom Tabs browsers over domestic OEM
+        // browsers that frequently bounce intents to a separate singleTask window.
+        val preferred = preferredBrowsers.firstOrNull { it in candidates }
+        if (preferred != null) return preferred
         // AndroidX prefers a supported default browser, then tests our candidates.
         return CustomTabsClient.getPackageName(context, candidates)
     }
@@ -244,8 +273,12 @@ internal object OAuthHandler {
         if (launched || connection.connecting) return
         val activity = authorizationActivity.get() ?: return
         if (activity.isFinishing || activity.isDestroyed) return
-        val uri = authorizationUri ?: return
-        val packageName = browserPackage ?: return
+        val uri = authorizationUri
+        val packageName = browserPackage
+        if (uri == null || packageName == null) {
+            failPending("authorization_failed", "Missing authorization URI or browser package.")
+            return
+        }
         // A registered session lets the browser bind back to keep our loopback
         // listener running. Browsers that reject binding can still open the page.
         val keepAlive = Intent(activity, OAuthBrowserService::class.java)
@@ -286,6 +319,12 @@ internal object OAuthHandler {
     internal fun cancelAuthorization(requestId: String) {
         if (sessionId == requestId) {
             failPending("authorization_cancelled", "Authorization was cancelled.")
+        }
+    }
+
+    internal fun detachBrowser(requestId: String) {
+        if (sessionId == requestId) {
+            failPending("browser_detached", "Authorization continued in an external browser window.")
         }
     }
 
